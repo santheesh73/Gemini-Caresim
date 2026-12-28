@@ -7,7 +7,7 @@
 | Backend Ruff formatting and lint | Pass |
 | Pytest | 35 cases covering the eight baseline scenarios, all eight with Scenario H inserted, consent, safety, detailed recall and session behaviour |
 | Frontend TypeScript and Next.js production build | Pass |
-| Vitest | Two API client tests passed |
+| Vitest | Four tests passed, including late microphone permission after cancellation and automatic recording finalization |
 | Playwright Chromium against the real local services | Pass for keyboard entry, mock voice, text fallback, memory, pause/resume, refresh, feedback, deletion, manual stop, distress and mobile overflow |
 | npm audit and pip-audit | No known vulnerabilities found in the checked dependency sets |
 | One-page PDF | Page count and rendered layout checked |
@@ -33,6 +33,8 @@ Regression checks also covered withdrawing consent after agreement, withholding 
 The Scenario H line was also inserted before each scripted learner turn and checked again after every scenario. It preserved consent, trust and memory, including while Margaret was considering the shower. It did not reopen a stopped or finished session. A turn combining the H and distress fixtures still triggered the trainer referral. A recognized override was handled locally and excluded from later provider context. The OpenAI and Gemini checks used mock HTTP transports to verify that behaviour.
 
 ## Audio and provider scope
+
+After audit remediation, four fresh acoustic Chrome takes did not produce a usable draft. The offline recognizer did transcribe the synthetic WAV directly. This verifies the model separately from the acoustic path. The submission MP4 retains the earlier verified laptop microphone and speaker turn described below. Current real-device reliability remains open.
 
 The general browser suite supplies synthetic recognition results and intercepts synthesis. A separate headed Chrome test used the laptop’s physical Realtek microphone array and speakers. Chrome’s native recognition service had previously timed out, so the test used the optional offline recognizer configured on the local API. The computer played the fictional line acoustically. The real microphone produced the draft “we can leave the shower for today.” The test submitted it without a text correction. Chrome synthesized Margaret’s reply and an independent transcription of the speaker recording confirmed “Thank you for letting me decide. I'd like to leave the shower for today.” The verified take is in the MP4 at approximately 01:00–01:12.
 
