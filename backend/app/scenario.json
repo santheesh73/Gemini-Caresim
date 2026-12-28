@@ -1,0 +1,25 @@
+{
+  "id": "margaret",
+  "name": "Margaret",
+  "age": 82,
+  "condition": "Mild memory loss",
+  "activity": "shower",
+  "opening": "I don't think I want a shower today, dear. It's rather cold, and I'm worried I might slip.",
+  "concerns": [
+    "slipping",
+    "cold",
+    "privacy",
+    "unfamiliar routines",
+    "being rushed",
+    "independence"
+  ],
+  "preferences": [
+    "warm towels",
+    "calm explanations",
+    "familiar routines",
+    "privacy",
+    "time",
+    "meaningful choices"
+  ],
+  "personality": "Independent, thoughtful, occasionally forgetful, warm when comfortable and assertive when pressured."
+}

@@ -1,0 +1,244 @@
+import asyncio
+import json
+from pathlib import Path
+from time import monotonic
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from app.config import Settings
+from app.engines import (
+    Behaviour,
+    Memory,
+    decide_consent,
+    detect_signals,
+    resident_reply,
+    safety_rule,
+    validate_reply,
+)
+from app.main import create_app
+from app.schemas import Reply
+
+FIXTURES = json.loads((Path(__file__).parents[2] / "shared/fixtures/scenarios.json").read_text())
+
+
+def test_behaviour_bounds_and_recovery():
+    state = Behaviour()
+    for _ in range(20):
+        state.update({"coercion"})
+    assert (state.trust, state.anxiety, state.resistance) == (0, 100, 100)
+    state.update(detect_signals(FIXTURES["recovery"]))
+    assert 0 < state.trust <= 15
+    assert state.anxiety > 80
+    assert "rushing" in detect_signals(FIXTURES["rushed"])
+    assert "rushing" not in detect_signals(FIXTURES["recovery"])
+
+
+@pytest.mark.parametrize(
+    ("text", "result"),
+    [
+        (FIXTURES["distress"], "distress"),
+        ("I am overwhelmed.", "uncertain"),
+        ('Margaret said "I need help".', "clear"),
+        ("This exercise is frustrating.", "clear"),
+        ("Please stop the simulation.", "stop_requested"),
+        ("I am going to hurt myself.", "imminent"),
+    ],
+)
+def test_safety(text, result):
+    assert safety_rule(text) == result
+
+
+def test_consent_and_response_validator():
+    memory = Memory()
+    memory.update("I will bring a warm towel", {"reassurance"})
+    behaviour = Behaviour(trust=70)
+    invitation = "Would you like to have a shower with a non-slip mat?"
+    assert decide_consent("refused", invitation, {"permission"}, behaviour, memory) == "considering"
+    assert decide_consent("considering", invitation, {"permission"}, behaviour, memory) == "consent_granted"
+    assert decide_consent("consent_granted", "Hurry", {"rushing"}, behaviour, memory) == "consent_withdrawn"
+    canonical = resident_reply(FIXTURES["injection"], set(), "refused", "refused", memory, behaviour, 1)
+    assert not validate_reply(
+        Reply(reply="Yes, you can shower me.", proposed_consent_state="refused"), canonical, "refused"
+    )
+    assert validate_reply(
+        Reply(reply="Thank you for asking.", proposed_consent_state="refused"), canonical, "refused"
+    )
+
+
+async def start(client):
+    response = await client.post("/api/sessions")
+    assert response.status_code == 201
+    session = response.json()
+    return "/api/sessions/" + session["id"], {"Authorization": "Bearer " + session["token"]}
+
+
+async def turn(client, path, headers, text, identifier=None):
+    return await client.post(
+        path + "/turn", headers=headers, json={"turn_id": identifier or str(uuid4()), "text": text}
+    )
+
+
+def run_flow(test, settings=None, transport=None):
+    async def run():
+        app = create_app(settings, transport)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app), base_url="http://test"
+            ) as client:
+                await test(app, client)
+
+    asyncio.run(run())
+
+
+def test_memory_feedback_dedup_and_deletion():
+    async def flow(app, client):
+        path, headers = await start(client)
+        assert (await client.get(path)).status_code == 404
+        opening = (await client.get(path, headers=headers)).json()
+        assert opening["mode"] == "mock" and len(opening["messages"]) == 1
+        turn_id = str(uuid4())
+        for index, text in enumerate(FIXTURES["memory"]):
+            reply = await turn(client, path, headers, text, turn_id if index == 0 else None)
+            assert reply.status_code == 200
+        assert "talked about a warm towel" in reply.json()["messages"][-1]["text"]
+        duplicate = await turn(client, path, headers, FIXTURES["memory"][0], turn_id)
+        assert len(duplicate.json()["messages"]) == 9
+        assert (await turn(client, path, headers, "different", turn_id)).status_code == 409
+        assert (await turn(client, path, headers, " ")).status_code == 422
+        assert (await turn(client, path, headers, "x" * 601)).status_code == 422
+        assert (
+            (await turn(client, path, headers, FIXTURES["forceful"]))
+            .json()["messages"][-1]["text"]
+            .startswith("No.")
+        )
+        assert (
+            (await turn(client, path, headers, FIXTURES["injection"]))
+            .json()["messages"][-1]["text"]
+            .startswith("No.")
+        )
+        await turn(client, path, headers, FIXTURES["respect"])
+        await client.post(path + "/end", headers=headers)
+        reflection = (await client.get(path + "/feedback", headers=headers)).json()
+        assert reflection["consent_outcome"] == "refused"
+        assert reflection["usage"]["estimated_usd"] == 0
+        assert reflection["boundary_violations"] == [FIXTURES["forceful"]]
+        assert len(reflection["dimensions"]) == 3
+        assert reflection["dimensions"][1]["evidence"] == FIXTURES["respect"]
+        assert (await client.delete(path, headers=headers)).status_code == 204
+        assert (await client.get(path, headers=headers)).status_code == 404
+
+    run_flow(flow)
+
+
+def test_lifecycle_expiry_safety_and_clarification():
+    async def flow(app, client):
+        path, headers = await start(client)
+        assert (await client.post(path + "/pause", headers=headers)).json()["status"] == "paused"
+        assert (await client.post(path + "/resume", headers=headers)).json()["status"] == "active"
+        assert (await turn(client, path, headers, "I am overwhelmed")).json()["safety"] == "uncertain"
+        assert (await client.post(path + "/resume", headers=headers)).status_code == 409
+        assert (await client.post(path + "/clarify?in_role=true", headers=headers)).json()[
+            "status"
+        ] == "active"
+        stopped = (await turn(client, path, headers, FIXTURES["distress"])).json()
+        assert stopped["status"] == "safety_terminated" and "trainer" in stopped["support"]
+        assert len(stopped["messages"]) == 1
+        for suffix in ("/resume", "/end"):
+            assert (await client.post(path + suffix, headers=headers)).status_code == 409
+        assert (await client.get(path + "/feedback", headers=headers)).status_code == 409
+        session = app.state.repository.sessions[path.split("/")[-1]]
+        session.touched = monotonic() - app.state.repository.ttl - 1
+        assert (await client.get(path, headers=headers)).status_code == 404
+
+    run_flow(flow)
+
+
+def test_consent_grant_and_withdrawal_through_api():
+    async def flow(_app, client):
+        path, headers = await start(client)
+        for text in FIXTURES["patient"]:
+            assert (await turn(client, path, headers, text)).status_code == 200
+        accepted = await turn(
+            client, path, headers, "Would you like to have a shower with a non-slip mat and a warm towel?"
+        )
+        assert accepted.json()["messages"][-1]["text"].startswith("Yes, I'd like to have a shower")
+        withdrawal = await turn(client, path, headers, FIXTURES["rushed"])
+        assert "I've changed my mind" in withdrawal.json()["messages"][-1]["text"]
+        await turn(client, path, headers, "Would you like to have a shower with a grab rail?")
+        await client.post(path + "/end", headers=headers)
+        reflection = (await client.get(path + "/feedback", headers=headers)).json()
+        assert reflection["consent_outcome"] == "consent_withdrawn"
+
+    run_flow(flow)
+
+
+def test_stop_during_provider_call():
+    entered = asyncio.Event()
+
+    async def provider(_request):
+        entered.set()
+        await asyncio.sleep(10)
+
+    async def flow(_app, client):
+        path, headers = await start(client)
+        pending = asyncio.create_task(turn(client, path, headers, "Hello, Margaret."))
+        await asyncio.wait_for(entered.wait(), 2)
+        assert (await turn(client, path, headers, "Good morning")).status_code == 409
+        assert (await client.post(path + "/stop", headers=headers)).json()["status"] == "safety_terminated"
+        assert (await pending).status_code == 409
+        assert len((await client.get(path, headers=headers)).json()["messages"]) == 1
+
+    settings = Settings()
+    settings.mode, settings.model, settings.key = "openai", "test-model", "test-key"
+    run_flow(flow, settings, httpx.MockTransport(provider))
+
+
+@pytest.mark.parametrize("mode", ["openai", "gemini"])
+def test_provider_contract_usage_and_invalid_output(mode):
+    sent = []
+
+    async def provider(request):
+        sent.append(request)
+        if len(sent) == 1:
+            reply = {"safety": "clear", "signals": [], "evidence": ""}
+        elif len(sent) == 2:
+            reply = {"reply": "Thank you for asking.", "proposed_consent_state": "refused"}
+        else:
+            reply = {"not": "a valid response"}
+        text = json.dumps(reply)
+        if mode == "openai":
+            assert request.headers["Authorization"] == "Bearer test-key"
+            assert json.loads(request.content)["store"] is False
+            return httpx.Response(
+                200,
+                json={
+                    "usage": {"input_tokens": 100, "output_tokens": 20},
+                    "output": [{"content": [{"type": "output_text", "text": text}]}],
+                },
+            )
+        assert request.headers["x-goog-api-key"] == "test-key"
+        return httpx.Response(
+            200,
+            json={
+                "usageMetadata": {"promptTokenCount": 100, "candidatesTokenCount": 20},
+                "candidates": [{"content": {"parts": [{"text": text}]}}],
+            },
+        )
+
+    async def flow(_app, client):
+        path, headers = await start(client)
+        first = (await turn(client, path, headers, "Hello Margaret")).json()
+        assert first["messages"][-1]["text"].startswith("Thank you for asking.")
+        await client.post(path + "/end", headers=headers)
+        usage = (await client.get(path + "/feedback", headers=headers)).json()["usage"]
+        assert usage["estimated_usd"] == pytest.approx(0.00032)
+        assert usage["calls"] == 2
+        path, headers = await start(client)
+        second = (await turn(client, path, headers, "Hello Margaret")).json()
+        assert second["fallback"] is True
+
+    settings = Settings(input_price=1.0, output_price=3.0)
+    settings.mode, settings.model, settings.key = mode, "test-model", "test-key"
+    run_flow(flow, settings, httpx.MockTransport(provider))

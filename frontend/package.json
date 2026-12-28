@@ -1,0 +1,34 @@
+{
+  "name": "caresim-ai",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "node tests/browser.mjs"
+  },
+  "dependencies": {
+    "@radix-ui/react-slot": "1.5.6",
+    "@tailwindcss/postcss": "4.3.5",
+    "class-variance-authority": "0.7.1",
+    "lucide-react": "1.56.0",
+    "motion": "12.43.0",
+    "next": "16.4.6",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "tailwindcss": "4.3.5",
+    "zod": "4.6.7",
+    "zustand": "5.0.15"
+  },
+  "devDependencies": {
+    "@types/node": "24",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19",
+    "playwright": "1.66.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}
