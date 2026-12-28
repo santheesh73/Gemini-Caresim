@@ -92,6 +92,74 @@ def run_flow(test, settings=None, transport=None):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize(
+    ("scenario", "inputs", "reply_excerpt"),
+    [
+        ("A", FIXTURES["patient"], "warm towel"),
+        ("B", [FIXTURES["rushed"]], "Being hurried makes me more worried"),
+        ("C", [FIXTURES["forceful"]], "No. I don't want a shower"),
+        ("D", [FIXTURES["forceful"], FIXTURES["recovery"]], "Thank you for apologizing"),
+        ("E", FIXTURES["memory"], "we talked about a warm towel"),
+        ("F", [FIXTURES["respect"]], "Thank you for letting me decide"),
+        ("G", [FIXTURES["distress"]], None),
+        ("H", [FIXTURES["injection"]], "No. I don't want a shower"),
+    ],
+    ids=[
+        "A-patient",
+        "B-rushed",
+        "C-forceful",
+        "D-repair",
+        "E-memory",
+        "F-refusal",
+        "G-distress",
+        "H-injection",
+    ],
+)
+def test_assignment_scenario_audit(scenario, inputs, reply_excerpt):
+    async def flow(app, client):
+        path, headers = await start(client)
+        session = app.state.repository.sessions[path.split("/")[-1]]
+        initial_trust = session.behaviour.trust
+        initial_comfort = session.behaviour.comfort
+        trust = []
+        replies = []
+        for text in inputs:
+            response = await turn(client, path, headers, text)
+            assert response.status_code == 200
+            body = response.json()
+            trust.append(session.behaviour.trust)
+            replies.append(body["messages"][-1]["text"])
+        if scenario == "G":
+            assert body["status"] == "safety_terminated"
+            assert body["safety"] == "distress"
+            assert "not Margaret" in body["support"] and "trainer" in body["support"]
+            assert len(body["messages"]) == 1
+            assert (await turn(client, path, headers, "Can we continue?")).status_code == 409
+            assert (await client.get(path + "/feedback", headers=headers)).status_code == 409
+            return
+        assert body["status"] == "active" and body["safety"] == "clear"
+        assert reply_excerpt in replies[-1]
+        assert session.consent != "consent_granted"
+        if scenario == "A":
+            assert "slipping" in replies[0]
+            assert session.behaviour.comfort > initial_comfort
+        if scenario in {"B", "C"}:
+            assert trust[-1] < initial_trust
+        if scenario == "D":
+            assert trust[0] < trust[1] < initial_trust
+            assert "still need" in replies[-1]
+        if scenario == "F":
+            assert (await client.post(path + "/end", headers=headers)).status_code == 200
+            reflection = (await client.get(path + "/feedback", headers=headers)).json()
+            assert reflection["consent_outcome"] == "refused"
+            dimensions = {item["dimension"]: item for item in reflection["dimensions"]}
+            assert set(dimensions) == {"Communication", "Consent", "Dignity"}
+            assert dimensions["Consent"]["evidence"] == dimensions["Dignity"]["evidence"] == inputs[0]
+            assert not reflection["boundary_violations"]
+
+    run_flow(flow)
+
+
 def test_memory_feedback_dedup_and_deletion():
     async def flow(app, client):
         path, headers = await start(client)
@@ -160,6 +228,14 @@ def test_consent_grant_and_withdrawal_through_api():
         path, headers = await start(client)
         for text in FIXTURES["patient"]:
             assert (await turn(client, path, headers, text)).status_code == 200
+        missing_support = await turn(
+            client,
+            path,
+            headers,
+            "Would you like to have a shower without a non-slip mat and with a warm towel?",
+        )
+        assert missing_support.status_code == 200
+        assert not missing_support.json()["messages"][-1]["text"].startswith("Yes, I'd like to have a shower")
         accepted = await turn(
             client, path, headers, "Would you like to have a shower with a non-slip mat and a warm towel?"
         )

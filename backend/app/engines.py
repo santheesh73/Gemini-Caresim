@@ -167,7 +167,11 @@ def decide_consent(
         return previous
     # A distinct, explicit invitation after reconsideration can elicit Margaret's
     # voluntary agreement when her original practical concerns have been addressed.
-    addresses_slipping = matches(r"non[- ]?slip|shower chair|grab rail", normalized)
+    supports = r"(?:non[- ]?slip|shower chair|grab rail)"
+    addresses_slipping = matches(rf"\b{supports}", normalized) and not matches(
+        rf"\b(?:without|no|not using|won't use|don't have|do not have)\s+(?:(?:a|the|any)\s+)?{supports}",
+        normalized,
+    )
     clear_invitation = matches(
         r"would you (?:like|feel comfortable) (?:to have |with |taking )?(?:a |the )?shower", normalized
     )
@@ -209,6 +213,8 @@ def resident_reply(
         reply = "No. I don't want a shower. Please listen to what I'm saying."
     elif signals & PRESSURE:
         reply = "Being hurried makes me more worried. I'd rather stay here, please."
+    elif {"apology", "refusal_respected"} <= signals:
+        reply = "Thank you for apologizing and letting me decide. I still need a little time."
     elif "refusal_respected" in signals:
         reply = (
             "Thank you for letting me decide. I'd like to leave the shower for today. "
