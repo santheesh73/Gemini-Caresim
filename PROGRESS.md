@@ -10,4 +10,6 @@
 - Phase 7 — ran backend tests, frontend unit checks, production build, dependency audits and Chromium journey.
 - Phase 8 — produced setup documentation, one-page PDF, real browser demo capture, recording materials and deployment templates.
 
-Outstanding verification covers physical audio devices, paid AI endpoints and deployed infrastructure. See the test report for evidence and scope.
+- Follow-up — added the optional local speech path after Chrome’s service timed out. Verified a real laptop microphone turn, captured Margaret’s audible reply, and inserted the take into the three-minute demo.
+
+Outstanding verification covers paid AI endpoints and deployed infrastructure. See the test report for evidence and scope.

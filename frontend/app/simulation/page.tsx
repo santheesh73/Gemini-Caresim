@@ -26,7 +26,16 @@ export default function Simulation() {
   const [processing, setProcessing] = useState(false);
   const [changing, setChanging] = useState(false);
   const [now, setNow] = useState(0);
-  const voice = useVoice(setDraft);
+  const [localSpeech, setLocalSpeech] = useState(false);
+  const voice = useVoice(setDraft, localSpeech && access
+    ? (audio, signal) => api.transcribe(access, audio, signal) : undefined);
+  useEffect(() => {
+    let mounted = true;
+    void api.speechAvailable().then((value) => {
+      if (mounted) setLocalSpeech(value);
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, []);
   const audioLevel = useAudioLevel(voice.listening);
   const generation = useRef<AbortController | null>(null);
   const retry = useRef<{ text: string; id: string } | null>(null);
@@ -161,7 +170,9 @@ export default function Simulation() {
         </div>
         <label className="volume-control">Voice volume<input type="range" min="0" max="1" step="0.05"
           value={voice.volume} onChange={(event) => voice.setVolume(Number(event.target.value))}/></label>
-        <p className="fine voice-hint"><AudioLines size={15}/> {voice.listening ? "Listening. Press the microphone to stop." : "Tap the microphone, or type a reply."}</p>
+        <p className="fine voice-hint"><AudioLines size={15}/> {voice.listening ? "Listening. Press the microphone to stop." :
+          localSpeech ? "Local transcription is available. Tap the microphone, or type a reply." :
+          "Tap the microphone, or type a reply."}</p>
         {voice.interim && <p className="interim" aria-live="polite">{voice.interim}</p>}
         {voice.error && <p className="notice" role="status">{voice.error}</p>}
         <form className="reply-form" onSubmit={send}>

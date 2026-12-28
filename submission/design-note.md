@@ -3,7 +3,7 @@
 **Objective.** Give healthcare students a low-stakes way to practise listening, consent and dignity with Margaret, a fictional 82-year-old resident who is reluctant to shower.
 
 ## Conversation and voice
-Next.js provides a briefing, microphone control, editable transcript, captions and reflection. Browser speech recognition transcribes one turn at a time. Browser speech synthesis reads replies and support messages aloud when available. A text fallback covers permission, service and browser failures. The app does not record audio.
+Next.js provides microphone controls, editable transcripts and captions. It uses browser recognition or an optional offline model on the local API. Browser speech synthesis reads replies and support messages aloud. Text input covers audio failures. The app does not retain microphone audio.
 
 ## Memory, behaviour and autonomy
 FastAPI retains recent turns, a bounded list of choices and commitments, reported concerns, and structured behaviour and consent events. Pressure increases resistance. Apology and patient listening can restore trust gradually. The server owns all consent transitions and wording. Margaret can refuse, reconsider or explicitly withdraw; accepting a refusal counts as a positive outcome. OpenAI and Gemini can provide structured context classification and a tightly constrained resident reaction. Rule-based demo mode runs without a model key.

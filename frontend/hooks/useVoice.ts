@@ -1,24 +1,40 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { localRecognition } from "./localRecognition";
 
 type RecognitionEvent = {
   resultIndex: number;
   results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
 };
-type Recognition = {
+export type Recognition = {
   lang: string; continuous: boolean; interimResults: boolean;
+  processLocally?: boolean;
   onresult: ((event: RecognitionEvent) => void) | null;
   onend: (() => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   start: () => void; stop: () => void; abort: () => void;
 };
+type RecognitionConstructor = {
+  new (): Recognition;
+  available?: (options: { langs: string[]; processLocally: boolean }) => Promise<string>;
+};
 type VoiceWindow = Window & {
-  SpeechRecognition?: new () => Recognition;
-  webkitSpeechRecognition?: new () => Recognition;
+  SpeechRecognition?: RecognitionConstructor;
+  webkitSpeechRecognition?: RecognitionConstructor;
 };
 
-export function useVoice(onDraft: (draft: string) => void) {
+async function installedLanguage(engine: RecognitionConstructor) {
+  if (!engine.available) return undefined;
+  for (const lang of ["en-GB", "en-US"]) {
+    try {
+      if (await engine.available({ langs: [lang], processLocally: true }) === "available") return lang;
+    } catch { return undefined; }
+  }
+}
+
+export function useVoice(onDraft: (draft: string) => void,
+    transcribe?: (audio: Blob, signal: AbortSignal) => Promise<string>) {
   const recognition = useRef<Recognition | null>(null);
   const utterance = useRef<SpeechSynthesisUtterance | null>(null);
   const recognitionTimeout = useRef<number | undefined>(undefined);
@@ -100,7 +116,7 @@ export function useVoice(onDraft: (draft: string) => void) {
     window.speechSynthesis.speak(speech);
   }, [cancelSpeech, muted, volume]);
 
-  function toggleMicrophone() {
+  async function toggleMicrophone() {
     if (recognition.current) {
       if (listening) {
         recognition.current.stop();
@@ -111,13 +127,13 @@ export function useVoice(onDraft: (draft: string) => void) {
     }
     const browser = window as VoiceWindow;
     const SpeechRecognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
+    if (!SpeechRecognition && !transcribe) {
       setError("Speech recognition is unavailable in this browser. Type your reply below.");
       return;
     }
     cancelSpeech();
     setError("");
-    const request = new SpeechRecognition();
+    const request = transcribe ? localRecognition(transcribe) : new (SpeechRecognition as RecognitionConstructor)();
     recognition.current = request;
     request.lang = "en-GB"; request.continuous = false; request.interimResults = true;
     let finalText = "";
@@ -137,6 +153,7 @@ export function useVoice(onDraft: (draft: string) => void) {
       failed = true;
       setError(event.error === "not-allowed"
         ? "Microphone permission was denied. Check browser permissions or type your reply."
+        : transcribe && event.error.includes(" ") ? event.error
         : "Speech recognition did not complete. Try again or type your reply.");
     };
     request.onend = () => {
@@ -148,6 +165,14 @@ export function useVoice(onDraft: (draft: string) => void) {
       else if (!failed) setError("No speech was captured. Try again or type your reply.");
     };
     try {
+      if (SpeechRecognition && "processLocally" in request) {
+        const language = await installedLanguage(SpeechRecognition);
+        if (recognition.current !== request) return;
+        if (language) {
+          request.lang = language;
+          request.processLocally = true;
+        }
+      }
       request.start();
       setListening(true);
       recognitionTimeout.current = window.setTimeout(() => {
@@ -157,7 +182,7 @@ export function useVoice(onDraft: (draft: string) => void) {
         setListening(false); setTranscribing(false); setInterim("");
         if (finalText.trim()) draftCallback.current(finalText.trim().slice(0, 600));
         else setError("Speech recognition timed out. Try again or type your reply.");
-      }, 15000);
+      }, transcribe ? 29000 : 15000);
     }
     catch {
       recognition.current = null;

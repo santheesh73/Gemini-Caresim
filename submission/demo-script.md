@@ -1,5 +1,7 @@
 # Three-minute demo narration
 
+The final edit opens the 01:00 chapter with the verified live voice turn. The computer speaks the fictional student line and Margaret’s actual browser reply is heard. The base narration below was used for the other chapters.
+
 ## 00:00–00:15 — Introduction
 CareSim AI lets healthcare students practise a conversation before providing care. The goal is to hear the resident, make space for a choice, and respect the answer. This recording uses the clearly labelled demo mode and fictional text.
 

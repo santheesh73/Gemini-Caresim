@@ -174,6 +174,29 @@ def test_consent_grant_and_withdrawal_through_api():
     run_flow(flow)
 
 
+def test_local_microphone_transcript_requires_active_authorized_session(monkeypatch):
+    monkeypatch.setenv("CARESIM_LOCAL_ASR_MODEL", "test-model")
+    monkeypatch.setattr("app.local_speech.transcribe", lambda audio: "I can bring a warm towel.")
+
+    async def flow(_app, client):
+        assert (await client.get("/api/health")).json()["local_speech"]
+        path, headers = await start(client)
+        request_headers = {**headers, "Content-Type": "audio/webm"}
+        unauthenticated = await client.post(
+            path + "/speech", content=b"test", headers={"Content-Type": "audio/webm"}
+        )
+        assert unauthenticated.status_code == 404
+        transcript = await client.post(path + "/speech", content=b"test", headers=request_headers)
+        assert transcript.json() == {"text": "I can bring a warm towel."}
+        assert len((await client.get(path, headers=headers)).json()["messages"]) == 1
+        await client.post(path + "/stop", headers=headers)
+        assert (
+            await client.post(path + "/speech", content=b"test", headers=request_headers)
+        ).status_code == 409
+
+    run_flow(flow)
+
+
 def test_stop_during_provider_call():
     entered = asyncio.Event()
 

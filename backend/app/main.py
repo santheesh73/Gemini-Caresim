@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from .config import Settings
 from .engines import PERSONA
 from .evaluation import feedback
+from .local_speech import ALLOWED_MEDIA, MAX_AUDIO_BYTES, LocalSpeech, enabled
 from .orchestrator import process_turn
 from .providers import Provider
 from .schemas import Created, Feedback, SessionView, TurnInput, TurnResult
@@ -29,6 +30,7 @@ def error(status: int, code: str, detail: str) -> JSONResponse:
 def create_app(settings: Settings | None = None, transport=None) -> FastAPI:
     settings = settings or Settings()
     repo = Repository(settings.ttl)
+    speech = LocalSpeech()
     requests: dict[str, deque[float]] = defaultdict(deque)
 
     async def janitor():
@@ -61,7 +63,8 @@ def create_app(settings: Settings | None = None, transport=None) -> FastAPI:
         path = request.url.path
         if path.startswith("/api/sessions"):
             length = request.headers.get("content-length", "0")
-            if not length.isdecimal() or len(length) > 7 or int(length) > 8192:
+            limit = MAX_AUDIO_BYTES if path.endswith("/speech") else 8192
+            if not length.isdecimal() or len(length) > 7 or int(length) > limit:
                 return error(413, "too_large", "This request is too large.")
             if request.method == "POST" and request.headers.get("transfer-encoding"):
                 return error(411, "length_required", "Send a body with a content length.")
@@ -104,7 +107,7 @@ def create_app(settings: Settings | None = None, transport=None) -> FastAPI:
 
     @app.get("/api/health")
     async def health():
-        return {"status": "ok", "mode": settings.mode}
+        return {"status": "ok", "mode": settings.mode, "local_speech": enabled()}
 
     @app.get("/api/scenarios")
     async def scenarios():
@@ -122,6 +125,24 @@ def create_app(settings: Settings | None = None, transport=None) -> FastAPI:
     @app.post("/api/sessions/{identifier}/turn", response_model=TurnResult)
     async def turn(body: TurnInput, request: Request, session: Session = Depends(authorized)):
         return await process_turn(session, body, request.app.state.provider)
+
+    @app.post("/api/sessions/{identifier}/speech")
+    async def recognize(request: Request, session: Session = Depends(authorized)):
+        if not enabled():
+            raise Problem(404, "speech_unavailable", "Local speech recognition is disabled.")
+        if session.status != "active":
+            raise Problem(409, "session_locked", "This session cannot accept microphone input.")
+        media = request.headers.get("content-type", "").split(";", 1)[0].lower()
+        if media not in ALLOWED_MEDIA:
+            raise Problem(415, "speech_format", "This microphone audio format is unsupported.")
+        body = await request.body()
+        if not body or len(body) > MAX_AUDIO_BYTES:
+            raise Problem(422, "invalid_audio", "Record a short microphone sample and try again.")
+        version = session.version
+        text = await speech.recognize(body)
+        if version != session.version or session.status != "active":
+            raise Problem(409, "turn_interrupted", "Microphone transcription was interrupted.")
+        return {"text": text}
 
     @app.post("/api/sessions/{identifier}/pause", response_model=SessionView)
     async def pause(session: Session = Depends(authorized)):

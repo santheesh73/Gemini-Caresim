@@ -5,6 +5,10 @@ import { chromium } from "playwright";
 const root = process.env.CARESIM_WEB_URL ?? "http://localhost:3000";
 const browser = await chromium.launch({ executablePath: process.env.CARESIM_CHROMIUM || undefined });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
+await context.route("**/api/health", async (route) => {
+  const response = await route.fetch();
+  await route.fulfill({ response, json: { ...await response.json(), local_speech: false } });
+});
 await context.addInitScript(() => {
   window.voiceTest = { spoken: [], cancelled: 0 };
   class Speech {

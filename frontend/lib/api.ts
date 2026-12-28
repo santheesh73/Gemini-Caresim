@@ -32,10 +32,10 @@ export class ApiError extends Error {
 async function request(path: string, options: RequestInit = {}, access?: Credentials) {
   const headers = new Headers(options.headers);
   if (access) headers.set("Authorization", "Bearer " + access.token);
-  if (options.body) headers.set("Content-Type", "application/json");
+  if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   let response: Response;
   try {
-    const timeout = AbortSignal.timeout(19000);
+    const timeout = AbortSignal.timeout(path.endsWith("/speech") ? 24000 : 19000);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     response = await fetch(url + path, { ...options, signal, headers, cache: "no-store" });
   } catch (error) {
@@ -56,6 +56,8 @@ function path(access: Credentials, suffix = "") {
   return "/sessions/" + encodeURIComponent(access.id) + suffix;
 }
 export const api = {
+  speechAvailable: async () => z.object({ local_speech: z.boolean().default(false) })
+    .parse(await request("/health")).local_speech,
   create: async () => created.parse(await request("/sessions", { method: "POST" })),
   read: async (a: Credentials) => session.parse(await request(path(a), {}, a)),
   action: async (a: Credentials, action: string) => session.parse(
@@ -64,6 +66,9 @@ export const api = {
     await request(path(a, "/turn"), { method: "POST", body: JSON.stringify({ text, turn_id }), signal }, a)),
   feedback: async (a: Credentials) => feedback.parse(await request(path(a, "/feedback"), {}, a)),
   remove: async (a: Credentials) => request(path(a), { method: "DELETE" }, a),
+  transcribe: async (a: Credentials, audio: Blob, signal: AbortSignal) => z.object({ text: z.string() })
+    .parse(await request(path(a, "/speech"), { method: "POST", headers: { "Content-Type": audio.type },
+      body: audio, signal }, a)).text,
 };
 
 const storageKey = "caresim-session";

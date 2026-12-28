@@ -9,6 +9,7 @@ Interactive OpenAPI docs are at `http://localhost:8000/docs`. The API uses /api 
 | POST /sessions | Create and open Margaret's session |
 | GET /sessions/{id} | Restore authorized view |
 | POST /sessions/{id}/turn | Submit a UUID `turn_id` and 1–600-character `text` |
+| POST /sessions/{id}/speech | With offline recognition enabled, transcribe a short authenticated audio body to an editable draft |
 | POST /sessions/{id}/pause | Interrupt roleplay |
 | POST /sessions/{id}/resume | Resume an ordinary pause |
 | POST /sessions/{id}/clarify?in_role=true | Resolve a safety clarification |
