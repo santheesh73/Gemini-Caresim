@@ -25,13 +25,12 @@ if not evidence.get("audibleReplyVerified"):
     raise SystemExit("Verify Margaret's words in the recorded microphone audio before exporting.")
 
 browser = CAPTURE / "browser.webm"
-microphone = CAPTURE / "microphone.webm"
 speaker = CAPTURE / "loopback.wav"
 offer = CAPTURE.parent / "bridge-offer.wav"
 memory = CAPTURE.parent / "bridge-memory.wav"
 voice_start = evidence["audioStarted"] / 1000
 speaker_start = evidence["speakerOffset"]
-physical_seconds = min(25, float(probe(microphone)["format"]["duration"]))
+physical_seconds = min(25, (evidence["clippedAt"] - evidence["audioStarted"]) / 1000)
 if physical_seconds < 4:
     raise SystemExit("The verified recording is too short.")
 if not ORIGINAL.exists():

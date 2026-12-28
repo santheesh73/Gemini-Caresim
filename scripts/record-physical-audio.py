@@ -1,6 +1,8 @@
-"""Record actual speaker output during the opt-in physical Chrome regression."""
+"""Record the browser speaker output during the opt-in Windows Chrome regression."""
 import json
+import os
 import subprocess
+import threading
 import time
 import wave
 from pathlib import Path
@@ -26,18 +28,47 @@ speaker = sc.default_speaker()
 source = sc.get_microphone(id=str(speaker.id), include_loopback=True)
 frames = []
 rate = 48000
-test = None
-started = time.time()
+extra_frames = []
+done = threading.Event()
+fixture_speaker = os.getenv("CARESIM_TEST_SPEAKER")
+
+
+def record_fixture_speaker():
+    fixture = sc.get_speaker(fixture_speaker)
+    loopback = sc.get_microphone(id=str(fixture.id), include_loopback=True)
+    with loopback.recorder(samplerate=rate) as recorder:
+        extra_started = time.time()
+        while not done.is_set():
+            extra_frames.append((extra_started, recorder.record(numframes=rate // 5)))
+
+
+extra = None
+if fixture_speaker and sc.get_speaker(fixture_speaker).id != speaker.id:
+    extra = threading.Thread(target=record_fixture_speaker, daemon=True)
+    extra.start()
 with source.recorder(samplerate=rate) as recorder:
     test = subprocess.Popen(["node", "tests/physical-voice.mjs"], cwd=ROOT / "frontend")
     started = time.time()
-    while test.poll() is None and time.time() - started < 46:
-        frames.append(recorder.record(numframes=rate // 5))
-    if test.poll() is None:
-        test.terminate()
+    try:
+        while test.poll() is None and time.time() - started < 46:
+            frames.append(recorder.record(numframes=rate // 5))
+    finally:
+        if test.poll() is None:
+            test.terminate()
+        done.set()
     result = test.wait(timeout=10)
+if extra is not None:
+    extra.join(timeout=2)
 if frames:
     recording = np.concatenate(frames)
+    if extra_frames and (extra is None or not extra.is_alive()):
+        secondary = np.concatenate([frame for _, frame in extra_frames])
+        displacement = round((extra_frames[0][0] - started) * rate)
+        first = max(0, displacement)
+        skip = max(0, -displacement)
+        length = min(len(recording) - first, len(secondary) - skip)
+        if length > 0 and secondary.shape[1] == recording.shape[1]:
+            recording[first:first + length] += secondary[skip:skip + length]
     pcm = (np.clip(recording, -1, 1) * 32767).astype("<i2")
     with wave.open(str(CAPTURE / "loopback.wav"), "wb") as wav:
         wav.setnchannels(pcm.shape[1])

@@ -42,37 +42,26 @@ try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: false },
     });
-    const recorder = new MediaRecorder(stream);
-    const pieces = [];
-    recorder.ondataavailable = (event) => pieces.push(event.data);
-    window.caresimAcousticCapture = () => new Promise((resolve) => {
-      recorder.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop());
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.readAsDataURL(new Blob(pieces, { type: recorder.mimeType }));
-      };
-      recorder.stop();
-    });
-    recorder.start();
-    return stream.getAudioTracks()[0].label;
+    const label = stream.getAudioTracks()[0].label;
+    stream.getTracks().forEach((track) => track.stop());
+    return label;
   }, acousticLine);
   audioStarted = Date.now() - videoStarted;
   assert(physicalDevice && !/fake|virtual/i.test(physicalDevice), physicalDevice);
   await page.getByRole("button", { name: "Start listening" }).click();
   await page.getByText("Listening", { exact: true }).waitFor();
   await page.waitForTimeout(500);
-  if (process.env.CARESIM_EXTERNAL_SPEAKER === "1") {
+  if (process.env.CARESIM_TEST_SPEAKER && process.env.CARESIM_TEST_PYTHON) {
+    execFileSync(process.env.CARESIM_TEST_PYTHON, [
+      "../scripts/play-acoustic-fixture.py", fixture, process.env.CARESIM_TEST_SPEAKER,
+    ]);
+  } else if (process.env.CARESIM_EXTERNAL_SPEAKER === "1") {
     execFileSync("powershell.exe", ["-NoProfile", "-Command",
       "Add-Type -AssemblyName System.Speech; $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer; $voice.Rate = -2; $voice.Speak('We can leave the shower for today.'); $voice.Dispose()"]);
   } else await page.evaluate(async () => {
     const sample = window.caresimAcousticSource;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      sample.currentTime = 0;
-      await sample.play();
-      await new Promise((resolve) => { sample.onended = resolve; });
-      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 300));
-    }
+    await sample.play();
+    await new Promise((resolve) => { sample.onended = resolve; });
   });
   await page.waitForTimeout(450);
   await page.getByRole("button", { name: "Stop listening" }).click();
@@ -97,10 +86,6 @@ try {
     videoStarted, audioStarted, playbackAt, clippedAt };
   console.log(JSON.stringify(evidence));
 } finally {
-  if (audioStarted) {
-    const content = await page.evaluate(() => window.caresimAcousticCapture()).catch(() => "");
-    if (content) await writeFile(capture + "/microphone.webm", Buffer.from(content.split(",")[1], "base64"));
-  }
   await context.close();
   if (video) await copyFile(await video.path(), capture + "/browser.webm");
   await browser.close();

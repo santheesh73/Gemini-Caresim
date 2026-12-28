@@ -47,6 +47,7 @@ export function localRecognition(transcribe: (audio: Blob, signal: AbortSignal) 
         };
         recorder.start();
         recordingLimit = window.setTimeout(() => capture.stop(), LOCAL_RECORDING_SECONDS * 1000);
+        capture.onstart?.();
       }).catch((error) => {
         input?.getTracks().forEach((track) => track.stop());
         if (stopped) return;

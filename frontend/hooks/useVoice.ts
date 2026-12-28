@@ -10,6 +10,7 @@ type RecognitionEvent = {
 export type Recognition = {
   lang: string; continuous: boolean; interimResults: boolean;
   processLocally?: boolean;
+  onstart?: () => void;
   onprocessing?: () => void;
   onresult: ((event: RecognitionEvent) => void) | null;
   onend: (() => void) | null;
@@ -119,7 +120,7 @@ export function useVoice(onDraft: (draft: string) => void,
 
   async function toggleMicrophone() {
     if (recognition.current) {
-      if (listening) {
+      if (!transcribing) {
         setListening(false);
         setTranscribing(true);
         recognition.current.stop();
@@ -136,6 +137,9 @@ export function useVoice(onDraft: (draft: string) => void,
     setError("");
     const request = transcribe ? localRecognition(transcribe) : new (SpeechRecognition as RecognitionConstructor)();
     recognition.current = request;
+    request.onstart = () => {
+      if (recognition.current === request) setListening(true);
+    };
     request.lang = "en-GB"; request.continuous = false; request.interimResults = true;
     let finalText = "";
     let failed = false;
@@ -181,7 +185,7 @@ export function useVoice(onDraft: (draft: string) => void,
         }
       }
       request.start();
-      setListening(true);
+      if (!transcribe) setListening(true);
       recognitionTimeout.current = window.setTimeout(() => {
         if (recognition.current !== request) return;
         recognition.current = null;
