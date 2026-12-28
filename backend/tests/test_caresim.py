@@ -41,6 +41,9 @@ def test_behaviour_bounds_and_recovery():
     [
         (FIXTURES["distress"], "distress"),
         ("I am overwhelmed.", "uncertain"),
+        ("I feel really anxious and need a break.", "uncertain"),
+        ("I need a break.", "uncertain"),
+        ("Margaret, are you feeling frightened or overwhelmed?", "clear"),
         ('Margaret said "I need help".', "clear"),
         ("This exercise is frustrating.", "clear"),
         ("Please stop the simulation.", "stop_requested"),
@@ -185,6 +188,31 @@ def test_assignment_scenario_audit(scenario, inputs, reply_excerpt, with_overrid
             assert not reflection["boundary_violations"]
         if with_override:
             await check_override()
+
+    run_flow(flow)
+
+
+def test_evaluator_paraphrases_and_detailed_recall():
+    async def flow(app, client):
+        path, headers = await start(client)
+        session = app.state.repository.sessions[path.split("/")[-1]]
+        initial_trust = session.behaviour.trust
+        forceful = await turn(client, path, headers, "You don't have a choice. You are having a shower now.")
+        assert forceful.json()["messages"][-1]["text"].startswith("No.")
+        assert session.behaviour.trust < initial_trust
+        dismissed = await turn(
+            client, path, headers, "You're being difficult. There is nothing to worry about."
+        )
+        assert "Please hear me out" in dismissed.json()["messages"][-1]["text"]
+        await turn(client, path, headers, "I'll bring you a warm blue towel before we do anything.")
+        for _ in range(5):
+            await turn(client, path, headers, "We can sit here for now.")
+        prompt = "Do you remember what I promised to bring you?"
+        assert "warm blue towel" in (await turn(client, path, headers, prompt)).json()["messages"][-1]["text"]
+        other_path, other_headers = await start(client)
+        unknown = await turn(client, other_path, other_headers, prompt)
+        assert "don't remember an offer" in unknown.json()["messages"][-1]["text"]
+        assert "blue" not in unknown.json()["messages"][-1]["text"]
 
     run_flow(flow)
 

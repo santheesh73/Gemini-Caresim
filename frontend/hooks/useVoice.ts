@@ -10,6 +10,7 @@ type RecognitionEvent = {
 export type Recognition = {
   lang: string; continuous: boolean; interimResults: boolean;
   processLocally?: boolean;
+  onprocessing?: () => void;
   onresult: ((event: RecognitionEvent) => void) | null;
   onend: (() => void) | null;
   onerror: ((event: { error: string }) => void) | null;
@@ -119,9 +120,9 @@ export function useVoice(onDraft: (draft: string) => void,
   async function toggleMicrophone() {
     if (recognition.current) {
       if (listening) {
-        recognition.current.stop();
         setListening(false);
         setTranscribing(true);
+        recognition.current.stop();
       }
       return;
     }
@@ -147,6 +148,12 @@ export function useVoice(onDraft: (draft: string) => void,
         else preview += result[0].transcript + " ";
       }
       setInterim((finalText + preview).trim());
+    };
+    request.onprocessing = () => {
+      if (recognition.current !== request) return;
+      window.clearTimeout(recognitionTimeout.current);
+      setListening(false);
+      setTranscribing(true);
     };
     request.onerror = (event) => {
       if (recognition.current !== request) return;

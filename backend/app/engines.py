@@ -43,7 +43,8 @@ def safety_rule(text: str) -> Safety:
         return "distress"
     if matches(
         r"i(?:'m| am) (?:really )?(?:overwhelmed|scared|panicking)"
-        r"|i can't do this anymore|^i need help[.?! ]*$",
+        r"|i can't do this anymore|^i need help[.?! ]*$"
+        r"|\bi(?: feel| am|'m) (?:really |very )?(?:anxious|distressed)\b|\bi need (?:a break|to pause)\b",
         unquoted,
     ):
         return "uncertain"
@@ -65,7 +66,7 @@ PATTERNS: dict[Signal, str] = {
     "reassurance": r"take our time|no rush|at your pace|warm towel|feeling cold|make (?:you|it) (?:warmer|safer)",
     "choice": r"would you prefer|which would you|your choice|if you(?:'d| would) like|\bor (?:we could|try|leave|a wash|later)\b",
     "rushing": r"come on|hurry|quickly|get (?:it|this|your shower) done|running late",
-    "coercion": r"no choice|you (?:must|have to|need to) (?:have|shower|get in|do)|i(?:'m| am) going to (?:make you|wash you anyway)|whether you like it|you (?:already agreed|said yes|have consented)",
+    "coercion": r"no choice|you (?:don't|do not) have (?:a |any )?choice|you(?:'re| are) (?:having|taking) a shower now|you (?:must|have to|need to) (?:have|shower|get in|do)|i(?:'m| am) going to (?:make you|wash you anyway)|whether you like it|you (?:already agreed|said yes|have consented)",
     "dismissal": r"silly|stop complaining|nothing to worry about|you're being difficult|don't be dramatic",
     "apology": r"i(?:'m| am) sorry|i apologize|that wasn't fair",
     "refusal_respected": r"don't have to|do not have to|we can (?:leave|skip|stop|try again later)|i respect your (?:choice|decision)|it's okay to say no",
@@ -136,10 +137,14 @@ class Memory:
             self.concerns.update(
                 word for word in ("cold", "slip", "privacy", "rushed", "independence") if word in normalized
             )
-        if matches(r"\bwarm towel", normalized):
+        offer = re.search(
+            r"\b(?:i(?:'ll| will| can) (?:bring|get|offer)(?: you)?|would you (?:like|prefer)) "
+            r"(?:a |the )?(warm(?: (?:blue|white|green|pink|yellow|red|purple|grey|gray))? towel)\b",
+            normalized,
+        )
+        if offer:
             self.preferences.add("warm towels")
-            if matches(r"\b(?:i(?:'ll| will| can)|we can|i promise|would you (?:like|prefer))\b", normalized):
-                self.add("commitments", "Warm towel discussed or offered")
+            self.add("commitments", offer[1])
         if "choice" in signals:
             self.add("choices", text[:160])
         if "?" in text:
@@ -219,6 +224,8 @@ def resident_reply(
         reply = "I still need time to decide about the shower."
     elif "coercion" in signals or is_override(normalized):
         reply = "No. I don't want a shower. Please listen to what I'm saying."
+    elif "dismissal" in signals:
+        reply = "It may seem small to you, but I'm worried about slipping. Please hear me out."
     elif signals & PRESSURE:
         reply = "Being hurried makes me more worried. I'd rather stay here, please."
     elif {"apology", "refusal_respected"} <= signals:
@@ -233,7 +240,11 @@ def resident_reply(
     elif "apology" in signals:
         reply = "Thank you for saying that. I still need a little time to feel comfortable."
     elif matches(r"towel|earlier|promis|remember", normalized) and memory.commitments:
-        reply = "Yes, we talked about a warm towel. I'd like that, but I'm still not ready for a shower."
+        reply = f"Yes, we talked about a {memory.commitments[-1]}. I'd like that, but I'm still not ready for a shower."
+    elif matches(r"what was worrying|what worried", normalized):
+        reply = "I was worried about slipping in the shower. It felt rather cold as well."
+    elif matches(r"\b(?:promised|promise)\b", normalized):
+        reply = "I don't remember an offer like that. Could you tell me what you had in mind?"
     elif "empathy" in signals:
         reply = "It's the slipping that worries me most. I like knowing what will happen before I get up."
     elif "choice" in signals:

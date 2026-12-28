@@ -51,6 +51,8 @@ Open [CareSim AI](http://localhost:3000), [API health](http://localhost:8000/api
 
 ### Optional local speech recognition
 
+The local microphone recorder stops after 14 seconds and transcribes the captured audio. Review the draft before sending it.
+
 If your browser's speech service stalls, install the optional packages in `backend/requirements-speech.txt` in the backend environment and set `CARESIM_LOCAL_ASR_MODEL` to the absolute path of an existing English CTranslate2 Whisper model directory. Restart the API. CareSim then sends the short microphone sample to that API and uses the model on its CPU. The API decodes at most 15 seconds and does not save the sample. Leave this option unset to use the browser's native service. Only enable it on a server you control and trust with microphone input.
 
 The Windows demo used [Faster Whisper Tiny English](https://huggingface.co/Systran/faster-whisper-tiny.en). After installing the optional packages, run `python -c "from huggingface_hub import snapshot_download; snapshot_download('Systran/faster-whisper-tiny.en', local_dir='tmp/whisper-tiny.en')"` from the repository root. The weights are only needed on the machine running local recognition.

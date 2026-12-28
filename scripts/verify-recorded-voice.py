@@ -1,5 +1,6 @@
 """Check that the captured speaker stream contains Margaret's actual reply."""
 import json
+import os
 import re
 import wave
 from pathlib import Path
@@ -24,7 +25,8 @@ with wave.open(str(audio_path), "rb") as wav:
     audio = np.frombuffer(take, dtype="<i2").reshape(-1, channels).mean(axis=1)[::3].astype(np.float32)
     audio /= 32768
 
-model = WhisperModel(str(ROOT / "tmp/whisper-tiny.en"), device="cpu", compute_type="int8", local_files_only=True)
+model_path = os.getenv("CARESIM_LOCAL_ASR_MODEL") or str(ROOT / "tmp/whisper-tiny.en")
+model = WhisperModel(model_path, device="cpu", compute_type="int8", local_files_only=True)
 segments, _ = model.transcribe(audio, language="en", beam_size=5, condition_on_previous_text=False)
 heard = " ".join(segment.text.strip() for segment in segments)
 print(heard)

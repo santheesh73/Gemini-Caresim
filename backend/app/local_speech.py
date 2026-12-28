@@ -36,12 +36,12 @@ def transcribe(audio: bytes) -> str:
             for normalized in resampler.resample(frame):
                 frames.append(normalized.to_ndarray().ravel())
                 samples += normalized.samples
-            if samples >= 16_000 * 15:
-                break
+            if samples > 16_000 * 15:
+                raise Problem(422, "speech_too_long", "Record a microphone turn of 14 seconds or less.")
     if not frames:
         return ""
     segments, _ = engine(str(model_path)).transcribe(
-        np.concatenate(frames)[: 16_000 * 15],
+        np.concatenate(frames),
         language="en",
         beam_size=1,
         condition_on_previous_text=False,

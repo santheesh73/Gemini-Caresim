@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile, mkdir, copyFile } from "node:fs/promises";
 import { chromium } from "playwright";
+import { execFileSync } from "node:child_process";
 
 const base = process.env.CARESIM_WEB_URL ?? "http://localhost:3000";
 const capture = "../tmp/demo-capture/physical";
@@ -39,7 +40,7 @@ try {
     audio.preload = "auto";
     window.caresimAcousticSource = audio;
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
+      audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: false },
     });
     const recorder = new MediaRecorder(stream);
     const pieces = [];
@@ -61,10 +62,17 @@ try {
   await page.getByRole("button", { name: "Start listening" }).click();
   await page.getByText("Listening", { exact: true }).waitFor();
   await page.waitForTimeout(500);
-  await page.evaluate(async () => {
+  if (process.env.CARESIM_EXTERNAL_SPEAKER === "1") {
+    execFileSync("powershell.exe", ["-NoProfile", "-Command",
+      "Add-Type -AssemblyName System.Speech; $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer; $voice.Rate = -2; $voice.Speak('We can leave the shower for today.'); $voice.Dispose()"]);
+  } else await page.evaluate(async () => {
     const sample = window.caresimAcousticSource;
-    await sample.play();
-    await new Promise((resolve) => { sample.onended = resolve; });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      sample.currentTime = 0;
+      await sample.play();
+      await new Promise((resolve) => { sample.onended = resolve; });
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 300));
+    }
   });
   await page.waitForTimeout(450);
   await page.getByRole("button", { name: "Stop listening" }).click();

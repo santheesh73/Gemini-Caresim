@@ -36,7 +36,7 @@ export default function Simulation() {
     }).catch(() => {});
     return () => { mounted = false; };
   }, []);
-  const audioLevel = useAudioLevel(voice.listening);
+  const audioLevel = useAudioLevel(voice.listening && !localSpeech);
   const generation = useRef<AbortController | null>(null);
   const retry = useRef<{ text: string; id: string } | null>(null);
   const booted = useRef(false);
@@ -171,7 +171,7 @@ export default function Simulation() {
         <label className="volume-control">Voice volume<input type="range" min="0" max="1" step="0.05"
           value={voice.volume} onChange={(event) => voice.setVolume(Number(event.target.value))}/></label>
         <p className="fine voice-hint"><AudioLines size={15}/> {voice.listening ? "Listening. Press the microphone to stop." :
-          localSpeech ? "Local transcription is available. Tap the microphone, or type a reply." :
+          localSpeech ? "Local transcription is available. Recording stops after 14 seconds. You can also type a reply." :
           "Tap the microphone, or type a reply."}</p>
         {voice.interim && <p className="interim" aria-live="polite">{voice.interim}</p>}
         {voice.error && <p className="notice" role="status">{voice.error}</p>}

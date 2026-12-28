@@ -5,7 +5,7 @@
 | Check | Result |
 | --- | --- |
 | Backend Ruff formatting and lint | Pass |
-| Pytest | 31 cases covering the eight baseline scenarios, all eight with Scenario H inserted, consent, safety and session behaviour |
+| Pytest | 35 cases covering the eight baseline scenarios, all eight with Scenario H inserted, consent, safety, detailed recall and session behaviour |
 | Frontend TypeScript and Next.js production build | Pass |
 | Vitest | Two API client tests passed |
 | Playwright Chromium against the real local services | Pass for keyboard entry, mock voice, text fallback, memory, pause/resume, refresh, feedback, deletion, manual stop, distress and mobile overflow |

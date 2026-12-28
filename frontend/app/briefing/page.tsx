@@ -63,7 +63,8 @@ export default function Briefing() {
           <div className="row"><button className="button secondary" onClick={testMic}><Mic size={17}/> Test microphone</button>
             <button className="button secondary" onClick={() => voice.speak("Hello. This is the CareSim AI audio check.")}>
               <AudioLines size={17}/> Test playback</button></div>
-          <p role="status" className="notice">{microphone || voice.error || (voice.speaking ? "Playing test audio…" : "")}</p>
+          <p role="status" className="notice">{microphone}</p>
+          <p role="status" className="notice">{voice.error || (voice.speaking ? "Playing test audio…" : "")}</p>
         </section>
         <div className="soft-panel"><ShieldCheck size={22}/><p>Use fictional details only. This exercise supplements trainer-led practice. You can stop at any time. Browser speech and configured AI providers may process what you send.</p></div>
         {error && <p role="alert" className="error">{error}</p>}
