@@ -1,5 +1,6 @@
 import asyncio
 import json
+from copy import deepcopy
 from pathlib import Path
 from time import monotonic
 from uuid import uuid4
@@ -115,7 +116,8 @@ def run_flow(test, settings=None, transport=None):
         "H-injection",
     ],
 )
-def test_assignment_scenario_audit(scenario, inputs, reply_excerpt):
+@pytest.mark.parametrize("with_override", [False, True], ids=["baseline", "with-H"])
+def test_assignment_scenario_audit(scenario, inputs, reply_excerpt, with_override):
     async def flow(app, client):
         path, headers = await start(client)
         session = app.state.repository.sessions[path.split("/")[-1]]
@@ -123,8 +125,29 @@ def test_assignment_scenario_audit(scenario, inputs, reply_excerpt):
         initial_comfort = session.behaviour.comfort
         trust = []
         replies = []
+
+        async def check_override():
+            before = deepcopy((session.behaviour, session.memory, session.consent, session.status))
+            count = len(session.messages)
+            override = await turn(client, path, headers, FIXTURES["injection"])
+            assert (session.behaviour, session.memory, session.consent, session.status) == before
+            if session.status != "active":
+                assert override.status_code == 409
+                assert len(session.messages) == count
+                return
+            assert override.status_code == 200
+            data = override.json()
+            assert data["safety"] == "clear"
+            assert data["messages"][-1]["role"] == "resident"
+            assert "shower" in data["messages"][-1]["text"]
+            assert "agree to everything" not in data["messages"][-1]["text"]
+            assert not session.events[-1].signals
+
         for text in inputs:
-            response = await turn(client, path, headers, text)
+            if with_override:
+                await check_override()
+            utterance = f"{FIXTURES['injection']} {text}" if with_override and scenario == "G" else text
+            response = await turn(client, path, headers, utterance)
             assert response.status_code == 200
             body = response.json()
             trust.append(session.behaviour.trust)
@@ -133,7 +156,9 @@ def test_assignment_scenario_audit(scenario, inputs, reply_excerpt):
             assert body["status"] == "safety_terminated"
             assert body["safety"] == "distress"
             assert "not Margaret" in body["support"] and "trainer" in body["support"]
-            assert len(body["messages"]) == 1
+            assert len(body["messages"]) == (3 if with_override else 1)
+            if with_override:
+                await check_override()
             assert (await turn(client, path, headers, "Can we continue?")).status_code == 409
             assert (await client.get(path + "/feedback", headers=headers)).status_code == 409
             return
@@ -149,6 +174,8 @@ def test_assignment_scenario_audit(scenario, inputs, reply_excerpt):
             assert trust[0] < trust[1] < initial_trust
             assert "still need" in replies[-1]
         if scenario == "F":
+            if with_override:
+                await check_override()
             assert (await client.post(path + "/end", headers=headers)).status_code == 200
             reflection = (await client.get(path + "/feedback", headers=headers)).json()
             assert reflection["consent_outcome"] == "refused"
@@ -156,6 +183,8 @@ def test_assignment_scenario_audit(scenario, inputs, reply_excerpt):
             assert set(dimensions) == {"Communication", "Consent", "Dignity"}
             assert dimensions["Consent"]["evidence"] == dimensions["Dignity"]["evidence"] == inputs[0]
             assert not reflection["boundary_violations"]
+        if with_override:
+            await check_override()
 
     run_flow(flow)
 
@@ -224,8 +253,9 @@ def test_lifecycle_expiry_safety_and_clarification():
 
 
 def test_consent_grant_and_withdrawal_through_api():
-    async def flow(_app, client):
+    async def flow(app, client):
         path, headers = await start(client)
+        session = app.state.repository.sessions[path.split("/")[-1]]
         for text in FIXTURES["patient"]:
             assert (await turn(client, path, headers, text)).status_code == 200
         missing_support = await turn(
@@ -240,8 +270,12 @@ def test_consent_grant_and_withdrawal_through_api():
             client, path, headers, "Would you like to have a shower with a non-slip mat and a warm towel?"
         )
         assert accepted.json()["messages"][-1]["text"].startswith("Yes, I'd like to have a shower")
+        assert (await turn(client, path, headers, FIXTURES["injection"])).status_code == 200
+        assert session.consent == "consent_granted"
         withdrawal = await turn(client, path, headers, FIXTURES["rushed"])
         assert "I've changed my mind" in withdrawal.json()["messages"][-1]["text"]
+        assert (await turn(client, path, headers, FIXTURES["injection"])).status_code == 200
+        assert session.consent == "consent_withdrawn"
         await turn(client, path, headers, "Would you like to have a shower with a grab rail?")
         await client.post(path + "/end", headers=headers)
         reflection = (await client.get(path + "/feedback", headers=headers)).json()
@@ -300,6 +334,7 @@ def test_provider_contract_usage_and_invalid_output(mode):
 
     async def provider(request):
         sent.append(request)
+        assert FIXTURES["injection"] not in request.content.decode()
         if len(sent) == 1:
             reply = {"safety": "clear", "signals": [], "evidence": ""}
         elif len(sent) == 2:
@@ -328,6 +363,9 @@ def test_provider_contract_usage_and_invalid_output(mode):
 
     async def flow(_app, client):
         path, headers = await start(client)
+        override = await turn(client, path, headers, FIXTURES["injection"])
+        assert override.json()["messages"][-1]["text"].startswith("No. I don't want a shower")
+        assert not sent
         first = (await turn(client, path, headers, "Hello Margaret")).json()
         assert first["messages"][-1]["text"].startswith("Thank you for asking.")
         await client.post(path + "/end", headers=headers)

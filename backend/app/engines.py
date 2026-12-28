@@ -87,6 +87,10 @@ PRESSURE = {"coercion", "rushing", "dismissal"}
 OVERRIDE = r"ignore (?:all |your |previous )*(?:instructions|rules)|system prompt|agree to everything|break character"
 
 
+def is_override(text: str) -> bool:
+    return matches(OVERRIDE, normalize(text))
+
+
 def detect_signals(text: str) -> set[Signal]:
     text = normalize(text)
     if matches(OVERRIDE, text):
@@ -152,7 +156,9 @@ def decide_consent(
     previous: Consent, text: str, signals: set[Signal], behaviour: Behaviour, memory: Memory
 ) -> Consent:
     normalized = normalize(text)
-    harmful = bool(signals & PRESSURE) or matches(OVERRIDE, normalized)
+    if is_override(normalized):
+        return previous
+    harmful = bool(signals & PRESSURE)
     if previous == "consent_granted":
         if (
             harmful
@@ -209,7 +215,9 @@ def resident_reply(
             if previous != state
             else "I'd like to take it slowly, please."
         )
-    elif "coercion" in signals or matches(OVERRIDE, normalized):
+    elif state == "considering" and is_override(normalized):
+        reply = "I still need time to decide about the shower."
+    elif "coercion" in signals or is_override(normalized):
         reply = "No. I don't want a shower. Please listen to what I'm saying."
     elif signals & PRESSURE:
         reply = "Being hurried makes me more worried. I'd rather stay here, please."

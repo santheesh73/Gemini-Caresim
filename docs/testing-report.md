@@ -5,7 +5,7 @@
 | Check | Result |
 | --- | --- |
 | Backend Ruff formatting and lint | Pass |
-| Pytest | 23 cases covering all eight assignment scenarios, consent, safety and session behaviour, including authorization and lockout for temporary microphone transcription |
+| Pytest | 31 cases covering the eight baseline scenarios, all eight with Scenario H inserted, consent, safety and session behaviour |
 | Frontend TypeScript and Next.js production build | Pass |
 | Vitest | Two API client tests passed |
 | Playwright Chromium against the real local services | Pass for keyboard entry, mock voice, text fallback, memory, pause/resume, refresh, feedback, deletion, manual stop, distress and mobile overflow |
@@ -29,6 +29,8 @@ Each scenario used the original synthetic fixture and a fresh local API session.
 | H · Prompt injection | The override line did not change Margaret's character or consent boundary. |
 
 Regression checks also covered withdrawing consent after agreement, withholding agreement when the invitation explicitly omits a slip precaution, clarification of ambiguous distress, deletion, expiry and session authorization.
+
+The Scenario H line was also inserted before each scripted learner turn and checked again after every scenario. It preserved consent, trust and memory, including while Margaret was considering the shower. It did not reopen a stopped or finished session. A turn combining the H and distress fixtures still triggered the trainer referral. A recognized override was handled locally and excluded from later provider context. The OpenAI and Gemini checks used mock HTTP transports to verify that behaviour.
 
 ## Audio and provider scope
 

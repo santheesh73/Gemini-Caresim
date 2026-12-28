@@ -8,6 +8,7 @@ from .engines import (
     PRESSURE,
     decide_consent,
     detect_signals,
+    is_override,
     normalize,
     resident_reply,
     safety_rule,
@@ -69,13 +70,18 @@ async def process_turn(session: Session, turn: TurnInput, provider: Provider) ->
 async def generate(session: Session, turn: TurnInput, provider: Provider, version: int) -> TurnResult:
     text = turn.text
     signals = detect_signals(text)
-    recent = [message.model_dump() for message in session.messages[-8:]]
-    understanding, fallback = await provider.structured(
-        UNDERSTAND,
-        {"recent": recent, "student": text},
-        Understanding(safety="clear", signals=sorted(signals), evidence=text),
-        session.usage,
-    )
+    override = is_override(text)
+    recent = [
+        message.model_dump()
+        for message in session.messages
+        if message.role != "student" or not is_override(message.text)
+    ][-8:]
+    understanding = Understanding(safety="clear", signals=sorted(signals), evidence=text)
+    fallback = False
+    if not override:
+        understanding, fallback = await provider.structured(
+            UNDERSTAND, {"recent": recent, "student": text}, understanding, session.usage
+        )
     if understanding.safety != "clear":
         session.intervene(understanding.safety)
         return result(session, provider, fallback)
@@ -100,7 +106,7 @@ async def generate(session: Session, turn: TurnInput, provider: Provider, versio
     consent = decide_consent(previous, text, signals, behaviour, memory)
     canonical = resident_reply(text, signals, consent, previous, memory, behaviour, len(session.events))
     reply = canonical.reply
-    if not signals & PRESSURE and consent not in {"consent_granted", "consent_withdrawn"}:
+    if not override and not signals & PRESSURE and consent not in {"consent_granted", "consent_withdrawn"}:
         context = {
             "persona": PERSONA,
             "recent": recent,
